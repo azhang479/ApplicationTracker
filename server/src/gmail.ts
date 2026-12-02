@@ -122,6 +122,7 @@ export class GmailService {
   private async processMessage(
     client: gmail_v1.Gmail,
     id: string,
+    ignoredSenders: ReadonlySet<string>,
     recheck = false,
   ): Promise<{ classified: number; outcome: EmailOutcome }> {
     const skipped = { classified: 0, outcome: 'skipped' as const };
@@ -151,20 +152,24 @@ export class GmailService {
     }
     const header = (name: string) =>
       message.payload?.headers?.find((h) => h.name?.toLowerCase() === name)?.value || '';
+    const from = header('from');
+    const sender = (from.match(/<([^<>]+)>\s*$/)?.[1] ?? from).trim().toLowerCase();
+    if (
+      ignoredSenders.has(sender) ||
+      (message.labelIds?.includes('SENT') && !message.labelIds.includes('INBOX'))
+    ) {
+      await this.store.markProcessed(id);
+      return skipped;
+    }
     const text = parseMime(message.payload || {});
     const email: Email = {
       ...identity,
       subject: header('subject'),
-      from: header('from'),
+      from,
       date: header('date'),
       snippet: text.slice(0, 300),
     };
-    if (message.labelIds?.includes('SENT') && !message.labelIds.includes('INBOX')) {
-      await this.store.markProcessed(id);
-      return skipped;
-    }
     if (message.threadId) {
-      const sender = (email.from.match(/<([^<>]+)>\s*$/)?.[1] ?? email.from).trim().toLowerCase();
       const matches = this.store.findReferralApplications
         ? await this.store.findReferralApplications(message.threadId)
         : (await this.store.listApplications()).filter((app) =>
@@ -246,11 +251,13 @@ export class GmailService {
       skipped: 0,
     };
     const messages = [...ids];
+    if (!messages.length) return counts;
+    const ignoredSenders = new Set(await this.store.getIgnoredSenders());
     for (let start = 0; start < messages.length; start += RECHECK_CONCURRENCY) {
       const results = await Promise.allSettled(
         messages
           .slice(start, start + RECHECK_CONCURRENCY)
-          .map((id) => this.processMessage(client, id, true)),
+          .map((id) => this.processMessage(client, id, ignoredSenders, true)),
       );
       for (const result of results) {
         if (result.status === 'rejected') throw result.reason;
@@ -312,8 +319,9 @@ export class GmailService {
       }
       newest = notification.historyId;
     }
-    for (const id of ids) {
-      await this.processMessage(client, id);
+    if (ids.size) {
+      const ignoredSenders = new Set(await this.store.getIgnoredSenders());
+      for (const id of ids) await this.processMessage(client, id, ignoredSenders);
     }
     const latest = await this.store.getGmail();
     if (latest) await this.store.saveGmail({ ...latest, historyId: newest, lastSyncAt: syncedAt });

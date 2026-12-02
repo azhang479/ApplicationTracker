@@ -62,6 +62,10 @@ class FakeStore implements Store {
   async saveGmail(config: GmailConfig) {
     this.gmail = config;
   }
+  async getIgnoredSenders() {
+    return [];
+  }
+  async saveIgnoredSenders() {}
   async exclusive<T>(work: () => Promise<T>) {
     return work();
   }

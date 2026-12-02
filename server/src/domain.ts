@@ -146,6 +146,8 @@ export interface Store {
   markProcessed(id: string): Promise<void>;
   getGmail(): Promise<GmailConfig | undefined>;
   saveGmail(config: GmailConfig): Promise<void>;
+  getIgnoredSenders(): Promise<string[]>;
+  saveIgnoredSenders(addresses: string[]): Promise<void>;
   exclusive<T>(work: () => Promise<T>): Promise<T>;
 }
 export interface AI {

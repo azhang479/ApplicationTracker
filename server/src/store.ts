@@ -124,6 +124,14 @@ export class FirestoreStore implements Store {
   async getGmail() {
     return (await this.db.doc('config/gmail').get()).data() as GmailConfig | undefined;
   }
+  async getIgnoredSenders() {
+    const data = (await this.db.doc('config/gmailFilters').get()).data() as
+      { addresses: string[] } | undefined;
+    return data?.addresses ?? [];
+  }
+  async saveIgnoredSenders(addresses: string[]) {
+    await this.db.doc('config/gmailFilters').set({ addresses });
+  }
   async getReferralProfile() {
     return (await this.db.doc('config/referrals').get()).data() as ReferralProfile | undefined;
   }

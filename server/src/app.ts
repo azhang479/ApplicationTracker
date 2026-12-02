@@ -232,6 +232,28 @@ export function createApp(
       res.json({ connected: !!data?.refreshToken, watchExpiration: data?.watchExpiration || null });
     }),
   );
+  app.get(
+    '/api/gmail/ignored-senders',
+    wrap(async (_req, res) => {
+      res.json({ addresses: await tracker.store.getIgnoredSenders() });
+    }),
+  );
+  app.put(
+    '/api/gmail/ignored-senders',
+    wrap(async (req, res) => {
+      const input = z
+        .object({ addresses: z.array(z.string().trim().max(254).pipe(z.email())).max(100) })
+        .strict()
+        .safeParse(req.body);
+      if (!input.success) {
+        res.status(400).json({ error: 'Enter up to 100 full email addresses, one per line.' });
+        return;
+      }
+      const addresses = [...new Set(input.data.addresses.map((address) => address.toLowerCase()))];
+      await tracker.store.saveIgnoredSenders(addresses);
+      res.json({ addresses });
+    }),
+  );
   app.post(
     '/api/gmail/recheck',
     wrap(async (req, res) => {
