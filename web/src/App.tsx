@@ -3,6 +3,7 @@ import { SignIn } from './auth';
 import { Drawer } from './Drawer';
 import { AssessmentEmailLink } from './AssessmentEmailLink';
 import { EmailRecheck, type RecheckCounts } from './EmailRecheck';
+import { IgnoredSenders } from './IgnoredSenders';
 import { ReviewCard } from './ReviewCard';
 import { Resumes } from './Resumes';
 import { Tailor } from './Tailor';
@@ -552,6 +553,7 @@ export function App() {
                 <br />
                 The connection is renewed automatically each day.
               </p>
+              <IgnoredSenders api={api} />
               <EmailRecheck
                 connected={gmail.connected}
                 run={async (days) => {

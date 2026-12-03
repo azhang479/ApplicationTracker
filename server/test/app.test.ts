@@ -27,6 +27,7 @@ const processNotification = vi.fn();
 const recheck = vi.fn();
 const uploadReferralResume = vi.fn();
 const sendReferral = vi.fn();
+const saveIgnoredSenders = vi.fn();
 let log: ReturnType<typeof vi.spyOn>;
 let base: string;
 beforeEach(async () => {
@@ -35,10 +36,17 @@ beforeEach(async () => {
   recheck.mockReset();
   uploadReferralResume.mockReset();
   sendReferral.mockReset();
+  let ignoredSenders: string[] = [];
+  saveIgnoredSenders.mockReset().mockImplementation(async (addresses: string[]) => {
+    ignoredSenders = addresses;
+  });
   log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const app = createApp(
     config,
-    { capture } as unknown as Tracker,
+    {
+      capture,
+      store: { getIgnoredSenders: async () => ignoredSenders, saveIgnoredSenders },
+    } as unknown as Tracker,
     { processNotification, recheck } as unknown as GmailService,
     {
       verify: async (token) => ({
@@ -137,6 +145,33 @@ describe('authenticated Gmail recheck endpoint', () => {
     expect(await response.json()).toEqual({ error: 'Service temporarily unavailable' });
     expect(logged().severity).toBe('ERROR');
     expect(logged().message).toContain('Gmail unavailable');
+  });
+});
+describe('Gmail ignored sender settings', () => {
+  function request(addresses?: string[], token = 'owner-token') {
+    return fetch(base + '/api/gmail/ignored-senders', {
+      method: addresses ? 'PUT' : 'GET',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: addresses ? JSON.stringify({ addresses }) : undefined,
+    });
+  }
+
+  it('reads, normalizes, deduplicates, and clears the list', async () => {
+    expect(await (await request()).json()).toEqual({ addresses: [] });
+    const address = 'notifications@us.greenhouse-jobs.com';
+    const saved = await request([' ' + address.toUpperCase() + ' ', address]);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ addresses: [address] });
+    expect(await (await request()).json()).toEqual({ addresses: [address] });
+    expect((await request([])).status).toBe(200);
+    expect(await (await request()).json()).toEqual({ addresses: [] });
+  });
+
+  it('requires owner access and a full email address', async () => {
+    expect((await request(undefined, 'push-token')).status).toBe(403);
+    expect((await request(['blocked@example.com'], 'push-token')).status).toBe(403);
+    expect((await request(['@us.greenhouse-jobs.com'])).status).toBe(400);
+    expect(saveIgnoredSenders).not.toHaveBeenCalled();
   });
 });
 function validationError() {

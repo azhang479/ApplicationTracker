@@ -24,6 +24,7 @@ function setup(
   const store = {
     getGmail: async () => saved,
     saveGmail,
+    getIgnoredSenders: async () => [],
     isProcessed: vi.fn(async () => true),
     markProcessed: vi.fn(),
   } as unknown as Store;

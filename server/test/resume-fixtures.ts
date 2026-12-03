@@ -79,6 +79,10 @@ export class ResumeStore implements Store {
     return undefined;
   }
   async saveGmail() {}
+  async getIgnoredSenders() {
+    return [];
+  }
+  async saveIgnoredSenders() {}
   async isProcessed() {
     return false;
   }

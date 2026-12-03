@@ -66,6 +66,7 @@ class MemoryStore implements Store {
   }
   apps = [application()];
   reviews: Review[] = [];
+  ignoredSenders: string[] = [];
   processed = new Set(['m1']);
   inside = false;
   private queue = Promise.resolve();
@@ -97,6 +98,12 @@ class MemoryStore implements Store {
     return { refreshToken: 'fake', historyId: '100' };
   }
   async saveGmail() {}
+  async getIgnoredSenders() {
+    return this.ignoredSenders;
+  }
+  async saveIgnoredSenders(addresses: string[]) {
+    this.ignoredSenders = addresses;
+  }
   exclusive<T>(work: () => Promise<T>) {
     const result = this.queue.then(async () => {
       this.inside = true;
@@ -116,6 +123,7 @@ class MemoryStore implements Store {
 function message(
   subject = 'Thank you for completing your assessment',
   body = 'Assessment complete',
+  from = 'Acme <jobs@acme.com>',
 ) {
   return {
     data: {
@@ -123,7 +131,7 @@ function message(
         mimeType: 'text/plain',
         headers: [
           { name: 'Subject', value: subject },
-          { name: 'From', value: 'Acme <jobs@acme.com>' },
+          { name: 'From', value: from },
           { name: 'Date', value: '2026-05-30' },
         ],
         body: { data: Buffer.from(body).toString('base64url') },
@@ -157,13 +165,52 @@ function setup() {
     ai,
     tracker,
   );
-  return { store, classify, tracker, receive, processed, list, get, service };
+  return { store, classify, tracker, receive, processed, list, get, history, service };
 }
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(now));
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('Gmail ignored senders', () => {
+  it.each(['sync', 'recheck'])('matches the exact address during %s', async (mode) => {
+    const ctx = setup();
+    await ctx.store.saveIgnoredSenders(['notifications@us.greenhouse-jobs.com']);
+    ctx.store.processed.clear();
+    const messages = [{ id: 'notification' }, { id: 'confirmation' }];
+    ctx.list.mockResolvedValue({ data: { messages } });
+    ctx.history.mockResolvedValue({
+      data: {
+        historyId: '200',
+        history: [{ messagesAdded: messages.map((message) => ({ message })) }],
+      },
+    });
+    ctx.get
+      .mockResolvedValueOnce(
+        message(undefined, undefined, 'Greenhouse <NOTIFICATIONS@us.greenhouse-jobs.com>'),
+      )
+      .mockResolvedValueOnce(
+        message(
+          undefined,
+          undefined,
+          '"notifications@us.greenhouse-jobs.com" <no-reply@us.greenhouse-mail.io>',
+        ),
+      );
+
+    if (mode === 'sync') {
+      await ctx.service.processNotification({ emailAddress: 'owner@gmail.com', historyId: '200' });
+    } else {
+      expect(await ctx.service.recheck(7)).toMatchObject({ scanned: 2, classified: 1, skipped: 1 });
+    }
+    expect(ctx.classify).toHaveBeenCalledOnce();
+    expect(ctx.classify).toHaveBeenCalledWith(
+      expect.stringContaining('no-reply@us.greenhouse-mail.io'),
+    );
+    expect(ctx.store.processed).toEqual(new Set(['notification', 'confirmation']));
+    expect(ctx.store.apps[0].events.at(-1)?.gmailLink).toBe(link('confirmation'));
+  });
 });
 
 describe('Gmail recheck', () => {
